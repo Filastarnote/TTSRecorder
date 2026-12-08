@@ -24,6 +24,7 @@ import { downloadBlob } from '../lib/download';
 import { useDebouncedValue } from '../lib/useDebouncedValue';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { AudioPlayer } from '../components/AudioPlayer';
+import { InlineAnalysis } from '../components/InlineAnalysis';
 import type { AudioPlayerHandle } from '../components/AudioPlayer';
 import { SpeakerChip, speakerName } from '../components/SpeakerChip';
 import { HighlightedText } from '../components/HighlightedText';
@@ -564,6 +565,8 @@ export function TranscriptPage() {
           </div>
         </div>
       </header>
+
+      <InlineAnalysis transcriptId={transcript.id} />
 
       <div className="transcript-toolbar">
         <div className="search transcript-search">

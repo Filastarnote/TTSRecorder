@@ -105,6 +105,7 @@ curl -s -H "Authorization: Bearer $API_TOKEN" \
 | GET | `/transcripts/{id}/analyses` | все анализы транскрипта |
 | GET | `/analyses/{id}` | статус и результат |
 | POST | `/analyses/{id}/retry` | повтор, 202 |
+| POST | `/analyses/{id}/append` | добавить готовый результат в итоговый текст |
 
 Тело запуска:
 
@@ -115,6 +116,8 @@ curl -s -H "Authorization: Bearer $API_TOKEN" \
 Допустимые `kinds`: `short_summary`, `detailed_summary`, `topics`, `key_points`, `decisions`, `action_items`, `questions`, `meeting_review`, `structure`.
 
 `status`: `queued | running | done | failed`. Результат валидируется строгой Pydantic-схемой; ссылки на несуществующие сегменты отбрасываются. При недоступной LLM — `503 LLM_UNAVAILABLE` без фиктивного результата.
+
+`POST /analyses/{id}/append` превращает JSON-результат в русский текстовый блок (`AI-анализ (<вид>): …`) и добавляет его в конец транскрипта отдельным сегментом от спикера `AI`. Ответ — обновлённый `TranscriptOut`; `revision`, `word_count` и `segment_count` пересчитываются. Повторный вызов с тем же результатом идемпотентен (ревизия не меняется). Если анализ ещё не готов — `409 NOT_READY`.
 
 ## Коды ошибок
 

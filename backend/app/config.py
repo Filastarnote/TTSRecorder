@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     llm_context_tokens: int = 32768
     llm_chunk_tokens: int = 6000
 
-    cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8080"
+    cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8085"
 
     @property
     def data_path(self) -> Path:

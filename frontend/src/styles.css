@@ -3915,3 +3915,118 @@ mark {
     scroll-behavior: auto !important;
   }
 }
+
+/* Inline AI analysis on the transcript page */
+.inline-analysis-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.inline-analysis-head .panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+}
+
+.inline-analysis-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-analysis-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+
+.inline-analysis-kind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.inline-analysis-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.inline-analysis-kind .btn {
+  padding: 3px 8px;
+  flex: none;
+}
+
+.inline-analysis-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+
+.inline-analysis-result {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.inline-analysis-result summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+
+.inline-analysis-result summary::-webkit-details-marker {
+  display: none;
+}
+
+.inline-analysis-result summary::after {
+  content: '⌄';
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.inline-analysis-result[open] summary::after {
+  content: '⌃';
+}
+
+.inline-analysis-result-body {
+  padding: 0 12px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.inline-analysis-result-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 10px;
+}
+
+.analysis-result-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 10px;
+}
+
+@media (max-width: 720px) {
+  .inline-analysis-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+}

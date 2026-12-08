@@ -11,9 +11,13 @@ from app.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.security import verify_token
 from app.db.base import utcnow
-from app.db.models import Analysis, Transcript
+from app.api.serializers import transcript_out
+from app.db.models import Analysis, Segment, Speaker, Transcript
 from app.schemas.analyses import AnalysisError, AnalysisOut, AnalysisRequest
+from app.schemas.transcripts import TranscriptOut
+from app.summarization.format import format_analysis
 from app.summarization.providers import create_provider
+from app.services.transcripts import recompute_transcript
 
 router = APIRouter(tags=["analyses"], dependencies=[Depends(verify_token)])
 
@@ -158,3 +162,80 @@ def retry_analysis(analysis_id: str, request: Request, session: SessionDep) -> A
     session.commit()
     request.app.state.analyzer.start(analysis.id)
     return analysis_out(analysis)
+
+
+@router.post("/analyses/{analysis_id}/append", response_model=TranscriptOut)
+def append_analysis_to_transcript(
+    analysis_id: str, session: SessionDep
+) -> TranscriptOut:
+    """Добавить готовый результат анализа в конец итогового текста."""
+    analysis = session.get(Analysis, analysis_id)
+    if analysis is None:
+        raise AppError("NOT_FOUND", "Анализ не найден", 404)
+    if analysis.status != "done" or not analysis.result_json:
+        raise AppError("NOT_READY", "Анализ ещё не готов", 409)
+
+    transcript = session.get(Transcript, analysis.transcript_id)
+    if transcript is None:
+        raise AppError("NOT_FOUND", "Транскрипт не найден", 404)
+
+    try:
+        result = json.loads(analysis.result_json)
+    except ValueError as exc:
+        raise AppError("INTERNAL", "Результат анализа повреждён") from exc
+
+    text = format_analysis(analysis.kind, result)[:20000]
+    if not text.strip():
+        raise AppError("VALIDATION_ERROR", "В результате анализа нет текста")
+
+    speaker = session.scalar(
+        select(Speaker).where(
+            Speaker.transcript_id == transcript.id, Speaker.label == "AI"
+        )
+    )
+    last = session.scalar(
+        select(Segment)
+        .where(Segment.transcript_id == transcript.id)
+        .order_by(Segment.idx.desc())
+        .limit(1)
+    )
+    if (
+        last is not None
+        and speaker is not None
+        and last.speaker_id == speaker.id
+        and last.text == text
+    ):
+        # Повторное нажатие «Добавить в текст» не плодит дубликаты.
+        return transcript_out(transcript)
+
+    if speaker is None:
+        speaker = Speaker(
+            transcript_id=transcript.id,
+            label="AI",
+            display_name="AI-анализ",
+            color="#8A7BD6",
+            is_unknown=False,
+            total_speech_sec=0.0,
+            segment_count=0,
+        )
+        session.add(speaker)
+        session.flush()
+
+    start = last.end_sec if last is not None else 0.0
+    duration = max(0.5, min(30.0, len(text) / 18))
+    segment = Segment(
+        transcript_id=transcript.id,
+        speaker_id=speaker.id,
+        idx=(last.idx + 1) if last is not None else 0,
+        start_sec=start,
+        end_sec=start + duration,
+        text=text,
+        confidence=None,
+    )
+    session.add(segment)
+    speaker.segment_count += 1
+    speaker.total_speech_sec = round(speaker.total_speech_sec + duration, 2)
+    session.flush()
+    recompute_transcript(session, transcript)
+    session.commit()
+    return transcript_out(transcript)

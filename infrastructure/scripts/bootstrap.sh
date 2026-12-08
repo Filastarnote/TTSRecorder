@@ -56,5 +56,5 @@ cat <<'EOF'
   make models     # скачать веса GigaAM и sherpa-onnx
   make asr        # нативный ASR на 127.0.0.1:8100 (MPS)
   make up         # backend + frontend + MCP в Docker
-  open http://127.0.0.1:8080
+  open http://127.0.0.1:8085
 EOF

@@ -71,10 +71,11 @@
 
 | Проверка | Результат |
 |---|---|
-| Unit + integration (`make test`) | 35 тестов пройдено |
+| Unit + integration (`make test`) | 40 тестов пройдено (32 unit + 8 integration) |
 | MCP smoke (`make mcp-smoke`) | 20 tools, 5 prompts, 2 resources + 3 шаблона, 401 без токена, реальное резюме через LM Studio |
 | MCP stdio | handshake `initialize` прошёл, serverInfo `gigam-audio 0.1.0` |
-| UI в Docker (nginx) | HTML 200, `/api` через прокси с инъекцией токена, SPA fallback 200, Range 206 |
+| UI в Docker (nginx) | HTML 200 на `127.0.0.1:8085`, `/api` через прокси с инъекцией токена, SPA fallback 200, Range 206 |
+| AI-анализ на странице транскрипта | 9 видов встроены в страницу, «Добавить в текст» → `POST /analyses/{id}/append`: ревизия 2, 19 слов, сегмент спикера `AI`, повтор идемпотентен |
 | Форматы загрузки | WAV, MP3, M4A (AAC), FLAC, OGG, OPUS — загружены и нормализованы; потоковый WebM без длительности (диктовка) — 2,0 с определены по кадрам |
 | Сквозной пайплайн | 26 с русского аудио: MPS, 3 спикера + UNKNOWN, 6 сегментов |
 | LM Studio | `qwen/qwen3.8-27b`, JSON-схема, fallback на `reasoning_content` |

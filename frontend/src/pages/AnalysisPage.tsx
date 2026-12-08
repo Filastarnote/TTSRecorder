@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ComponentType } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createAnalyses, listAnalyses } from '../api/analyses';
+import { appendAnalysisToTranscript, createAnalyses, listAnalyses } from '../api/analyses';
 import { getHealthDeps } from '../api/health';
 import { getTranscript } from '../api/transcripts';
 import { getErrorMessage } from '../api/client';
@@ -100,6 +100,8 @@ function AnalysisCard({
   transcriptId,
   onToggle,
   onRun,
+  onAppend,
+  appending,
 }: {
   kind: AnalysisKind;
   analysis: AnalysisOut | undefined;
@@ -109,6 +111,8 @@ function AnalysisCard({
   transcriptId: string;
   onToggle: () => void;
   onRun: () => void;
+  onAppend: () => void;
+  appending: boolean;
 }) {
   const meta = KIND_META[kind];
   const Icon = meta.icon;
@@ -211,6 +215,17 @@ function AnalysisCard({
               {formatNumber(analysis.output_tokens)}
             </div>
           ) : null}
+          <div className="analysis-result-actions">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={onAppend}
+              disabled={appending}
+              title="Добавить результат в конец итогового текста транскрипта"
+            >
+              {appending ? 'Добавляем…' : 'Добавить в текст'}
+            </button>
+          </div>
         </div>
       ) : null}
     </article>
@@ -269,6 +284,18 @@ export function AnalysisPage() {
         getErrorMessage(error),
         'Не удалось запустить AI-анализ. Проверьте настройки LLM на сервере.',
       );
+    },
+  });
+
+  const appendMutation = useMutation({
+    mutationFn: (analysisId: string) => appendAnalysisToTranscript(analysisId),
+    onSuccess: () => {
+      toast.success('Результат добавлен в итоговый текст');
+      void queryClient.invalidateQueries({ queryKey: ['transcript', id] });
+      void queryClient.invalidateQueries({ queryKey: ['segments', id] });
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error), 'Не удалось добавить результат в текст');
     },
   });
 
@@ -497,6 +524,14 @@ export function AnalysisPage() {
                 if (running || runMutation.isPending || llmDown) return;
                 runMutation.mutate([kind]);
               }}
+              onAppend={() => {
+                if (analysis) appendMutation.mutate(analysis.id);
+              }}
+              appending={Boolean(
+                analysis &&
+                  appendMutation.isPending &&
+                  appendMutation.variables === analysis.id,
+              )}
             />
           );
         })}
