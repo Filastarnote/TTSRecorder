@@ -1,0 +1,122 @@
+name: gigam-audio
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      DB_URL: sqlite:////data/app.db
+      ASR_URL: ${ASR_URL:-http://host.docker.internal:8100}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-http://host.docker.internal:1234/v1}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      SHERPA_SEG_MODEL: ${SHERPA_SEG_MODEL:-/models/sherpa/sherpa-onnx-pyannote-segmentation-3-0/model.onnx}
+      SHERPA_EMB_MODEL: ${SHERPA_EMB_MODEL:-/models/sherpa/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx}
+    volumes:
+      - ./data:/data
+      - ./models:/models:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    logging: *default-logging
+
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      API_TOKEN: ${API_TOKEN}
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *default-logging
+
+  mcp-server:
+    build:
+      context: .
+      dockerfile: mcp-server/Dockerfile
+    env_file:
+      - .env
+    environment:
+      BACKEND_URL: http://backend:8000
+      DATA_DIR: /data
+      INBOX_DIR: /data/inbox
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8200"
+      MCP_TRANSPORT: streamable-http
+    volumes:
+      - ./data:/data:ro
+    ports:
+      - "127.0.0.1:8200:8200"
+    depends_on:
+      backend:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Опциональный локальный LLM вместо Ollama на хосте:
+  #   OLLAMA_URL=http://ollama:11434 docker compose --profile ollama up -d
+  # После старта: docker compose exec ollama ollama pull gemma4:31b-mlx
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:0.40.11
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+    volumes:
+      - ollama-models:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Резервный ASR на CPU в контейнере (без MPS). Основной режим — нативный ASR.
+  #   ASR_URL=http://asr:8100 docker compose --profile asr-cpu up -d --build
+  asr:
+    profiles: ["asr-cpu"]
+    build:
+      context: .
+      dockerfile: asr-service/Dockerfile
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      ASR_DOWNLOAD_ROOT: /models/gigaam
+      ASR_DEVICE: cpu
+      ASR_BIND: 0.0.0.0
+      ASR_PORT: "8100"
+    volumes:
+      - ./data:/data
+      - ./models:/models
+    ports:
+      - "127.0.0.1:8100:8100"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    logging: *default-logging
+
+volumes:
+  ollama-models:
