@@ -46,6 +46,19 @@ class JobResult(BaseModel):
     processing_sec: float
 
 
+class SegmentRequest(BaseModel):
+    path: str = Field(description="Путь относительно DATA_DIR к WAV-окну (16 kHz mono)")
+    word_timestamps: bool = True
+
+
+class SegmentResult(BaseModel):
+    text: str
+    words: list[WordOut] = []
+    duration_sec: float
+    processing_sec: float
+    device: str
+
+
 class HealthOut(BaseModel):
     status: str
     model: str

@@ -13,6 +13,7 @@ export default defineConfig({
       '/api': {
         target: backendUrl,
         changeOrigin: true,
+        ws: true, // WebSocket: live-стрим PCM
         headers: apiToken ? { Authorization: `Bearer ${apiToken}` } : undefined,
       },
     },

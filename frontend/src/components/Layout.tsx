@@ -7,6 +7,7 @@ import {
   IconChevronRight,
   IconLibrary,
   IconMic,
+  IconRecord,
   IconUpload,
   IconWaveform,
 } from './icons';
@@ -15,6 +16,7 @@ const NAV = [
   { to: '/', label: 'Библиотека', icon: IconLibrary, end: true },
   { to: '/upload', label: 'Загрузка', icon: IconUpload, end: false },
   { to: '/dictation', label: 'Диктовка', icon: IconMic, end: false },
+  { to: '/live', label: 'Live-протокол', icon: IconRecord, end: false },
   { to: '/system', label: 'Система', icon: IconActivity, end: false },
 ];
 

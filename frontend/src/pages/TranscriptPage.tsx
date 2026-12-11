@@ -45,7 +45,7 @@ import {
 
 const SEGMENT_PAGE = 200;
 const EXPORT_FORMATS: ExportFormat[] = ['txt', 'srt', 'vtt', 'md'];
-const SPEAKER_PALETTE = ['#5b8def', '#3ddc97', '#f2b84b', '#f07178', '#b48ef0', '#4cc9f0', '#f08a5d', '#8bd450'];
+const SPEAKER_PALETTE = ['#1456f0', '#a12c7f', '#0f766e', '#b45309', '#6d28d9', '#0284c7', '#be123c', '#4d7c0f'];
 
 function validHex(value: string | null | undefined): string | null {
   return value && /^#[0-9a-f]{6}$/i.test(value) ? value : null;
@@ -370,7 +370,7 @@ export function TranscriptPage() {
         ...prev,
         [speaker.id]: {
           name: speaker.display_name ?? '',
-          color: validHex(speaker.color) ?? prev[speaker.id]?.color ?? '#5b8def',
+          color: validHex(speaker.color) ?? prev[speaker.id]?.color ?? '#1456f0',
         },
       }));
       void queryClient.invalidateQueries({ queryKey: ['speakers', id] });
@@ -427,7 +427,7 @@ export function TranscriptPage() {
 
   const updateSpeakerDraft = (speakerId: string, patch: Partial<{ name: string; color: string }>) => {
     setSpeakerDrafts((prev) => {
-      const base = prev[speakerId] ?? { name: '', color: '#5b8def' };
+      const base = prev[speakerId] ?? { name: '', color: '#1456f0' };
       return { ...prev, [speakerId]: { ...base, ...patch } };
     });
   };

@@ -208,6 +208,55 @@ class Segment(Base):
     )
 
 
+class LiveSession(Base):
+    """Сессия «Live-протокол»: непрерывная запись с микрофона."""
+
+    __tablename__ = "live_sessions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    title: Mapped[str] = mapped_column(String(255), nullable=False, default="Live-сессия")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="recording")
+    audio_rel_path: Mapped[str | None] = mapped_column(String(512))
+    duration_sec: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    num_speakers: Mapped[int | None] = mapped_column(Integer)
+    diarization_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    job_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("jobs.id", ondelete="SET NULL")
+    )
+    error_message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('recording','finalizing','finalized','failed')",
+            name="live_session_status",
+        ),
+        Index("ix_live_sessions_status", "status"),
+    )
+
+
+class LiveSegment(Base):
+    """Черновая строка живого транскрипта (источник истины — финальный пайплайн)."""
+
+    __tablename__ = "live_segments"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    session_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("live_sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    idx: Mapped[int] = mapped_column(Integer, nullable=False)
+    start_sec: Mapped[float] = mapped_column(Float, nullable=False)
+    end_sec: Mapped[float] = mapped_column(Float, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    is_draft: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    __table_args__ = (UniqueConstraint("session_id", "idx", name="live_session_idx"),)
+
+
 class Analysis(Base):
     __tablename__ = "analyses"
 

@@ -4,8 +4,8 @@ from statistics import mean
 from typing import Any
 
 SPEAKER_COLORS = [
-    "#5B8DEF", "#E8833A", "#4FB286", "#C05FD6",
-    "#D95F69", "#B8A037", "#3FA9C9", "#8A7BD6",
+    "#1456F0", "#A12C7F", "#0F766E", "#B45309",
+    "#6D28D9", "#0284C7", "#BE123C", "#4D7C0F",
 ]
 
 

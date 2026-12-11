@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     port: int = Field(default=8100, validation_alias="ASR_PORT")
     max_concurrency: int = Field(default=1, validation_alias="ASR_MAX_CONCURRENCY")
     selfcheck_wav: Path | None = Field(default=None, validation_alias="ASR_SELFCHECK_WAV")
+    segment_max_sec: float = Field(default=30.0, validation_alias="ASR_SEGMENT_MAX_SEC")
+    segment_timeout_sec: float = Field(default=120.0, validation_alias="ASR_SEGMENT_TIMEOUT_SEC")
 
     def resolve(self, path: Path) -> Path:
         path = path.expanduser()

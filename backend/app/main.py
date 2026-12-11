@@ -9,13 +9,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import routes_analyses, routes_files, routes_health, routes_jobs, routes_transcripts
+from app.api import (
+    routes_analyses,
+    routes_files,
+    routes_health,
+    routes_jobs,
+    routes_live,
+    routes_transcripts,
+)
 from app.config import get_settings
 from app.core.errors import AppError
 from app.core.logging import RequestLogMiddleware, configure_logging
 from app.db.session import init_db
 from app.services.asr_client import AsrClient
 from app.services.job_queue import JobQueue, recover_interrupted
+from app.services.live import LiveService
 from app.services.pipeline import Pipeline
 from app.summarization.analyzer import Analyzer
 
@@ -39,6 +47,7 @@ async def lifespan(app: FastAPI):
     app.state.asr = asr
     app.state.queue = queue
     app.state.analyzer = Analyzer(settings)
+    app.state.live = LiveService(settings, asr)
     logger.info("Backend готов: data=%s, asr=%s", settings.data_path, settings.asr_url)
     try:
         yield
@@ -65,8 +74,10 @@ def create_app() -> FastAPI:
         routes_jobs.router,
         routes_transcripts.router,
         routes_analyses.router,
+        routes_live.router,
     ):
         app.include_router(router, prefix="/api/v1")
+    app.include_router(routes_live.ws_router, prefix="/api/v1")
 
     @app.exception_handler(AppError)
     async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:

@@ -275,6 +275,53 @@ class AsrEngine:
         return segments
 
     # ------------------------------------------------------------------
+    def transcribe_segment(self, path: str, word_timestamps: bool = True) -> dict[str, Any]:
+        """Синхронное распознавание короткого окна (live-протокол).
+
+        Отдельный от run() путь: без статусов JobState, с ограничением
+        длительности окна и очисткой MPS-кэша после инференса.
+        """
+        import soundfile as sf
+
+        started = time.perf_counter()
+        model = self._load(self.settings.model_name)
+        resolved = resolve_audio(self.settings, path)
+        duration = float(sf.info(str(resolved)).duration)
+        if duration > self.settings.segment_max_sec:
+            raise ValueError(
+                f"Окно {duration:.1f} с превышает лимит {self.settings.segment_max_sec:.0f} с"
+            )
+        try:
+            if duration < 0.05:
+                return {
+                    "text": "",
+                    "words": [],
+                    "duration_sec": round(duration, 3),
+                    "processing_sec": 0.0,
+                    "device": self.device,
+                }
+            result = _unwrap(model.transcribe(str(resolved), word_timestamps=word_timestamps))
+            text = (result.text or "").strip()
+            if not text:
+                return {
+                    "text": "",
+                    "words": [],
+                    "duration_sec": round(duration, 3),
+                    "processing_sec": round(time.perf_counter() - started, 3),
+                    "device": self.device,
+                }
+            return {
+                "text": text,
+                "words": _words_of(result) if word_timestamps else [],
+                "duration_sec": round(duration, 3),
+                "processing_sec": round(time.perf_counter() - started, 3),
+                "device": self.device,
+            }
+        finally:
+            if self.device == "mps":
+                torch.mps.empty_cache()
+
+    # ------------------------------------------------------------------
     def health(self) -> dict[str, Any]:
         return {
             "status": "ok" if self.models else "loading",

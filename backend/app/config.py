@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     allowed_extensions: str = "wav,mp3,m4a,aac,flac,ogg,opus,webm,mp4"
     max_duration_sec: float = 8 * 3600
 
+    live_window_sec: float = 5.0
+    live_overlap_sec: float = 1.0
+    live_max_sec: float = 2 * 3600
+
     diarization_enabled: bool = True
     sherpa_seg_model: str = "/models/sherpa/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"
     sherpa_emb_model: str = (
@@ -40,8 +44,8 @@ class Settings(BaseSettings):
 
     llm_provider: str = "openai_compatible"
     ollama_url: str = "http://127.0.0.1:11434"
-    llm_model: str = "qwen/qwen3.8-27b"
-    openai_base_url: str = "http://127.0.0.1:1234/v1"
+    llm_model: str = "Qwen4"
+    openai_base_url: str = "http://127.0.0.1:8082/v1"
     openai_api_key: str = ""
     llm_timeout_sec: float = 240.0
     llm_concurrency: int = 2
@@ -72,7 +76,7 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     def ensure_dirs(self) -> None:
-        for name in ("uploads", "normalized", "exports", "inbox"):
+        for name in ("uploads", "normalized", "exports", "inbox", "live"):
             (self.data_path / name).mkdir(parents=True, exist_ok=True)
 
 

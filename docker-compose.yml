@@ -17,7 +17,7 @@ services:
       DATA_DIR: /data
       DB_URL: sqlite:////data/app.db
       ASR_URL: ${ASR_URL:-http://host.docker.internal:8100}
-      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-http://host.docker.internal:1234/v1}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-http://host.docker.internal:8082/v1}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       SHERPA_SEG_MODEL: ${SHERPA_SEG_MODEL:-/models/sherpa/sherpa-onnx-pyannote-segmentation-3-0/model.onnx}
       SHERPA_EMB_MODEL: ${SHERPA_EMB_MODEL:-/models/sherpa/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx}

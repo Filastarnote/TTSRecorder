@@ -155,7 +155,7 @@ export function DictationPage() {
       const step = Math.max(1, Math.floor(buffer.length / barCount));
       const slot = width / barCount;
       const barWidth = Math.max(2, slot - 3);
-      context.fillStyle = paused ? 'rgba(133, 146, 166, 0.5)' : '#5b8def';
+      context.fillStyle = paused ? 'rgba(133, 146, 166, 0.5)' : '#1456f0';
       for (let index = 0; index < barCount; index += 1) {
         let peak = 0;
         for (let offset = 0; offset < step; offset += 1) {

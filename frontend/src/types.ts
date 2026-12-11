@@ -203,3 +203,55 @@ export interface ApiErrorPayload {
     details?: unknown;
   };
 }
+
+// --- Live-протокол ---
+
+export type LiveSessionStatus = 'recording' | 'finalizing' | 'finalized' | 'failed';
+
+export interface LiveSessionOut {
+  id: string;
+  title: string;
+  status: LiveSessionStatus;
+  duration_sec: number;
+  num_speakers: number | null;
+  diarization_enabled: boolean;
+  job_id: string | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LiveSegmentOut {
+  idx: number;
+  start_sec: number;
+  end_sec: number;
+  text: string;
+  is_draft: boolean;
+}
+
+export interface LiveSessionDetail {
+  session: LiveSessionOut;
+  segments: LiveSegmentOut[];
+}
+
+export interface FinalizeResult {
+  session_id: string;
+  status: LiveSessionStatus;
+  job_id: string | null;
+  duration_sec: number;
+}
+
+/** События WebSocket live-стрима (сервер → клиент). */
+export type LiveStreamEvent =
+  | { type: 'ready'; session_id: string }
+  | {
+      type: 'segment';
+      idx: number;
+      start_sec: number;
+      end_sec: number;
+      text: string;
+    }
+  | { type: 'degraded'; message?: string }
+  | { type: 'recovered' }
+  | { type: 'pong' }
+  | { type: 'limit_reached' };

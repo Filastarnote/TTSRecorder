@@ -17,7 +17,7 @@ export function SpeakerChip({
   if (!speaker) {
     return <span className="speaker-chip speaker-chip-empty">Без спикера</span>;
   }
-  const color = speaker.color || '#5b8def';
+  const color = speaker.color || '#1456f0';
   return (
     <span
       className={`speaker-chip${speaker.is_unknown ? ' speaker-chip-unknown' : ''}`}

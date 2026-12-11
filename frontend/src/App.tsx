@@ -5,6 +5,7 @@ import { IconSearch } from './components/icons';
 import { LibraryPage } from './pages/LibraryPage';
 import { UploadPage } from './pages/UploadPage';
 import { DictationPage } from './pages/DictationPage';
+import { LiveSessionPage } from './pages/LiveSessionPage';
 import { TranscriptPage } from './pages/TranscriptPage';
 import { AnalysisPage } from './pages/AnalysisPage';
 import { SystemPage } from './pages/SystemPage';
@@ -31,6 +32,7 @@ export default function App() {
         <Route index element={<LibraryPage />} />
         <Route path="upload" element={<UploadPage />} />
         <Route path="dictation" element={<DictationPage />} />
+        <Route path="live" element={<LiveSessionPage />} />
         <Route path="transcript/:id" element={<TranscriptPage />} />
         <Route path="analysis/:id" element={<AnalysisPage />} />
         <Route path="system" element={<SystemPage />} />

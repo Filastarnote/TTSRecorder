@@ -66,5 +66,13 @@ class AsrClient:
         except AppError:
             pass
 
+    async def recognize_segment(self, path: str, word_timestamps: bool = True) -> dict:
+        """Синхронное распознавание короткого live-окна (WAV относительно DATA_DIR)."""
+        return await self._request(
+            "POST",
+            "/v1/recognize/segment",
+            json={"path": path, "word_timestamps": word_timestamps},
+        )
+
     async def health(self) -> dict:
         return await self._request("GET", "/v1/health")

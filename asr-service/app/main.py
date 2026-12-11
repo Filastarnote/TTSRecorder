@@ -19,6 +19,8 @@ from app.schemas import (
     JobResult,
     JobStatus,
     ModelInfo,
+    SegmentRequest,
+    SegmentResult,
 )
 
 logging.basicConfig(
@@ -31,6 +33,10 @@ _engine: AsrEngine | None = None
 _jobs: dict[str, JobState] = {}
 _queue: asyncio.Queue[str] = asyncio.Queue()
 _workers: list[asyncio.Task] = []
+# Отдельная small-очередь для live-окон: короткие инференсы не копятся
+# за длинными job'ами и не вытесняют их из основной очереди.
+_segment_queue: asyncio.Queue[tuple[asyncio.Future, str]] = asyncio.Queue()
+_segment_workers: list[asyncio.Task] = []
 
 
 def engine() -> AsrEngine:
@@ -65,6 +71,21 @@ async def _worker() -> None:
             _queue.task_done()
 
 
+async def _segment_worker() -> None:
+    while True:
+        future, path = await _segment_queue.get()
+        try:
+            result = await asyncio.to_thread(engine().transcribe_segment, path)
+            if not future.done():
+                future.set_result(result)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Ошибка live-окна %s: %s", path, exc)
+            if not future.done():
+                future.set_exception(exc)
+        finally:
+            _segment_queue.task_done()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _engine
@@ -73,10 +94,11 @@ async def lifespan(app: FastAPI):
     _engine = await asyncio.to_thread(AsrEngine, settings)
     for _ in range(max(1, settings.max_concurrency)):
         _workers.append(asyncio.create_task(_worker(), name="asr-worker"))
+    _segment_workers.append(asyncio.create_task(_segment_worker(), name="asr-segment-worker"))
     yield
-    for worker in _workers:
+    for worker in _workers + _segment_workers:
         worker.cancel()
-    await asyncio.gather(*_workers, return_exceptions=True)
+    await asyncio.gather(*(_workers + _segment_workers), return_exceptions=True)
 
 
 app = FastAPI(title="GigaAM ASR service", version="0.1.0", lifespan=lifespan)
@@ -147,6 +169,35 @@ async def cancel_job(job_id: str) -> dict:
         job.status = "cancelled"
         job.stage = "cancelled"
     return {"job_id": job_id, "cancel_requested": True, "status": job.status}
+
+
+@app.post(
+    "/v1/recognize/segment",
+    response_model=SegmentResult,
+    dependencies=[Depends(verify_token)],
+)
+async def recognize_segment(payload: SegmentRequest) -> SegmentResult:
+    """Синхронное распознавание короткого WAV-окна для live-протокола."""
+    try:
+        resolve_audio(settings, payload.path)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future = loop.create_future()
+    await _segment_queue.put((future, payload.path))
+    try:
+        result = await asyncio.wait_for(future, timeout=settings.segment_timeout_sec)
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(
+            status_code=504, detail="Превышено время ожидания распознавания окна"
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return SegmentResult(**result)
 
 
 @app.get("/v1/health", response_model=HealthOut)
