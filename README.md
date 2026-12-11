@@ -29,7 +29,6 @@ MCP-агенты ──HTTP/stdio──► mcp-server (:8200) ──Bearer──
 ```bash
 make bootstrap    # uv, Python 3.12, зависимости, .env с токенами, клон GigaAM
 make models       # веса GigaAM-v3 + sherpa-onnx (проверка SHA256)
-make asr          # нативный ASR на 127.0.0.1:8100 — оставить в отдельном терминале
 ```
 
 Запустите LM Studio, загрузите модель `qwen/qwen3.8-27b` и включите локальный сервер на порту `1234` (Developer → Start Server). Проверка:
@@ -43,11 +42,11 @@ curl http://127.0.0.1:1234/v1/models
 Затем в новом терминале:
 
 ```bash
-make up           # backend + frontend + mcp-server
+make up           # нативный ASR + backend + frontend + mcp-server
 open http://127.0.0.1:8085
 ```
 
-Остановить: `make down`. Логи: `make logs`.
+`make up` сам запускает нативный ASR в фоне и ждёт его готовности. Остановить всё: `make down` (гасит и ASR). Логи: `make logs`; логи ASR — `data/logs/asr.log`.
 
 > Сборка Docker-образов ставит Python-зависимости из зеркала PyPI (`pypi.tuna.tsinghua.edu.cn`) с проверкой хэшей из `requirements.txt`: в некоторых сетях `files.pythonhosted.org` недоступен из контейнеров. Переопределить зеркало: `docker compose build --build-arg PIP_INDEX_URL=https://pypi.org/simple`.
 
@@ -62,6 +61,22 @@ open http://127.0.0.1:8085
 | Ollama | http://127.0.0.1:11434 | локально |
 
 Токены генерируются в `.env` при `make bootstrap`. `.env` в git не попадает.
+
+### Автозапуск ASR вместе с контейнерами
+
+MPS недоступен внутри Docker, поэтому ASR обязан работать нативным процессом. Чтобы не запускать его вручную:
+
+- `make up` / `make down` — поднимают и гасят ASR вместе с контейнерами;
+- `make asr-start` / `make asr-stop` / `make asr-status` — управление фоновым ASR;
+- `make asr` — ASR в переднем плане (для отладки).
+
+Для запуска и остановки через Docker Desktop, без `make`, установите фоновый наблюдатель:
+
+```bash
+make asr-agent-install
+```
+
+LaunchAgent следит за backend-контейнером: при его старте поднимает ASR, а через 45 секунд после остановки — гасит. Удалить наблюдатель: `make asr-agent-uninstall`. Журнал — `data/logs/asr-watch.log`. Наблюдатель не работает, если Docker Desktop не запущен; сам ASR при этом не стартует.
 
 ## Возможности
 

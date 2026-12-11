@@ -27,8 +27,8 @@ class AsrClient:
         except httpx.ConnectError as exc:
             raise AppError(
                 "ASR_UNAVAILABLE",
-                "ASR-сервис недоступен. Запущен ли нативный ASR?",
-                details={"url": self._base, "hint": "make asr"},
+                "ASR-сервис недоступен. Нативный ASR не запущен — выполните `make asr-start`.",
+                details={"url": self._base, "hint": "make asr-start"},
             ) from exc
         except httpx.TimeoutException as exc:
             raise AppError("ASR_TIMEOUT", "ASR-сервис не ответил вовремя") from exc
