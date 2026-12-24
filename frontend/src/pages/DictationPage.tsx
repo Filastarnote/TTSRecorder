@@ -8,13 +8,20 @@ import type { JobOut } from '../types';
 import { formatBytes, formatElapsed } from '../lib/format';
 import { downloadBlob } from '../lib/download';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
+import {
+  captureErrorMessage,
+  isTabAudioSupported,
+  startAudioCapture,
+  type AudioCapture,
+  type CaptureSourceKind,
+} from '../lib/audioCapture';
 import { useToast } from '../components/Toast';
 import { Toggle } from '../components/Toggle';
 import { ProgressBar } from '../components/ProgressBar';
 import { JobLiveCard } from '../components/JobLiveCard';
 import { TranscriptPreview } from '../components/TranscriptPreview';
 import { InlineError } from '../components/ErrorNotice';
-import { IconDownload, IconInfo, IconMic, IconPause, IconPlay, IconStop } from '../components/icons';
+import { IconAlert, IconDownload, IconInfo, IconMic, IconPause, IconPlay, IconStop } from '../components/icons';
 
 type SpeakerChoice = 'auto' | '2' | '3' | '4' | '5' | '6';
 type Phase = 'idle' | 'recording' | 'paused' | 'stopping' | 'review' | 'submitting' | 'job';
@@ -24,6 +31,7 @@ interface RecordingData {
   url: string;
   fileName: string;
   mime: string;
+  source: CaptureSourceKind;
 }
 
 const SPEAKER_CHOICES: SpeakerChoice[] = ['auto', '2', '3', '4', '5', '6'];
@@ -74,11 +82,14 @@ export function DictationPage() {
   const [uploadedFileId, setUploadedFileId] = useState<string | null>(null);
   const [diarization, setDiarization] = useState(false);
   const [speakers, setSpeakers] = useState<SpeakerChoice>('auto');
+  const [meetingAudio, setMeetingAudio] = useState(false);
+  const [meetingActive, setMeetingActive] = useState(false);
+  const [captureNotice, setCaptureNotice] = useState<string | null>(null);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const captureRef = useRef<AudioCapture | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const rafRef = useRef<number | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -111,13 +122,12 @@ export function DictationPage() {
   };
 
   const cleanupStream = () => {
+    captureRef.current?.dispose();
+    captureRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
-    if (audioContextRef.current) {
-      void audioContextRef.current.close().catch(() => undefined);
-      audioContextRef.current = null;
-    }
     analyserRef.current = null;
+    setMeetingActive(false);
   };
 
   const drawLoop = () => {
@@ -193,6 +203,7 @@ export function DictationPage() {
     const recorder = recorderRef.current;
     const mime = recorder?.mimeType || chunksRef.current[0]?.type || 'audio/webm';
     const blob = new Blob(chunksRef.current, { type: mime });
+    const source = captureRef.current?.source ?? 'mic';
     chunksRef.current = [];
     cleanupStream();
 
@@ -211,6 +222,7 @@ export function DictationPage() {
       url,
       fileName: `dictation-${timestampForName()}.${extension}`,
       mime,
+      source,
     });
     setPhase('review');
   };
@@ -225,6 +237,7 @@ export function DictationPage() {
 
   const startRecording = async () => {
     setError(null);
+    setCaptureNotice(null);
     setUploadProgress(0);
     setFinishedJob(null);
     setJobId(null);
@@ -235,31 +248,28 @@ export function DictationPage() {
       setError('Браузер не поддерживает запись с микрофона. Используйте актуальный Chrome, Edge или Safari.');
       return;
     }
+    if (meetingAudio && !isTabAudioSupported()) {
+      setError('Этот браузер не записывает звук вкладки. Используйте Chrome или Edge либо выключите «Звук встречи».');
+      return;
+    }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      const capture = await startAudioCapture({ withMeetingAudio: meetingAudio });
+      captureRef.current = capture;
+      streamRef.current = capture.stream;
+      analyserRef.current = capture.analyser;
+      setMeetingActive(capture.source === 'mic+tab');
+      capture.onMeetingEnded(() => {
+        setMeetingActive(false);
+        setCaptureNotice(
+          'Передача звука вкладки остановлена — записываем только микрофон. Остановите запись и начните заново, чтобы снова подключить звук встречи.',
+        );
       });
-      streamRef.current = stream;
-
-      try {
-        const audioContext = new AudioContext();
-        const source = audioContext.createMediaStreamSource(stream);
-        const analyser = audioContext.createAnalyser();
-        analyser.fftSize = 2048;
-        analyser.smoothingTimeConstant = 0.75;
-        source.connect(analyser);
-        audioContextRef.current = audioContext;
-        analyserRef.current = analyser;
-        void audioContext.resume().catch(() => undefined);
-      } catch {
-        analyserRef.current = null;
-      }
 
       const mime = pickMimeType();
       const recorder = mime
-        ? new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 128000 })
-        : new MediaRecorder(stream);
+        ? new MediaRecorder(capture.stream, { mimeType: mime, audioBitsPerSecond: 128000 })
+        : new MediaRecorder(capture.stream);
       recorderRef.current = recorder;
       chunksRef.current = [];
 
@@ -290,17 +300,7 @@ export function DictationPage() {
     } catch (caught) {
       cleanupStream();
       setPhase('idle');
-      if (caught instanceof DOMException) {
-        if (caught.name === 'NotAllowedError' || caught.name === 'SecurityError') {
-          setError('Доступ к микрофону запрещён. Разрешите его в настройках сайта и попробуйте снова.');
-        } else if (caught.name === 'NotFoundError' || caught.name === 'DevicesNotFoundError') {
-          setError('Микрофон не найден. Подключите устройство записи и повторите.');
-        } else {
-          setError(`Не удалось начать запись: ${caught.message}`);
-        }
-      } else {
-        setError('Не удалось начать запись. Проверьте разрешения браузера.');
-      }
+      setError(captureErrorMessage(caught));
     }
   };
 
@@ -357,6 +357,8 @@ export function DictationPage() {
     setElapsedMs(0);
     setUploadProgress(0);
     setError(null);
+    setCaptureNotice(null);
+    setMeetingActive(false);
     setJobId(null);
     setJobInitial(undefined);
     setFinishedJob(null);
@@ -438,7 +440,9 @@ export function DictationPage() {
 
   const recordingStateLabel =
     phase === 'recording'
-      ? 'Идёт запись'
+      ? meetingActive
+        ? 'Идёт запись · микрофон + вкладка'
+        : 'Идёт запись'
       : phase === 'paused'
         ? 'Пауза'
         : phase === 'stopping'
@@ -451,7 +455,8 @@ export function DictationPage() {
         <div>
           <h1 className="page-title">Диктовка</h1>
           <p className="page-subtitle">
-            Запись с микрофона в браузере. После остановки файл загрузится на сервер и будет
+            Запись с микрофона в браузере; при необходимости можно добавить звук вкладки с созвоном,
+            чтобы в запись попали собеседники. После остановки файл загрузится на сервер и будет
             распознан — результат откроется здесь же.
           </p>
         </div>
@@ -482,6 +487,36 @@ export function DictationPage() {
             />
 
             {error ? <InlineError error={new Error(error)} /> : null}
+
+            <div className="rec-source">
+              <div className="rec-source-text">
+                <div className="form-label">Звук встречи</div>
+                <div className="form-hint">
+                  {phase === 'idle'
+                    ? 'Микрофон пишет только вас. Включите, чтобы добавить звук вкладки с созвоном — в диалоге выбора отметьте «Поделиться звуком вкладки».'
+                    : meetingActive
+                      ? 'Пишем микрофон и звук вкладки.'
+                      : 'Пишем только микрофон.'}
+                </div>
+              </div>
+              <Toggle
+                checked={meetingAudio}
+                onChange={setMeetingAudio}
+                label="Записывать звук вкладки"
+                disabled={phase !== 'idle'}
+              />
+            </div>
+
+            {captureNotice ? (
+              <div className="notice notice-warning rec-notice" role="status">
+                <span className="notice-icon">
+                  <IconAlert width={16} height={16} />
+                </span>
+                <div className="notice-body">
+                  <div className="notice-text">{captureNotice}</div>
+                </div>
+              </div>
+            ) : null}
 
             <div className="rec-controls">
               {phase === 'idle' ? (
@@ -572,6 +607,7 @@ export function DictationPage() {
 
               <div className="review-facts">
                 <span>{mimeLabel(recording.mime)}</span>
+                <span>{recording.source === 'mic+tab' ? 'Микрофон + звук вкладки' : 'Микрофон'}</span>
                 <span className="mono">{recording.fileName}</span>
               </div>
 

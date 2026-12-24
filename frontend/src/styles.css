@@ -2487,6 +2487,32 @@ input[type="search"]::-webkit-search-decoration {
   max-width: 480px;
 }
 
+.rec-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  max-width: 560px;
+  padding: 13px 2px;
+  border-top: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--border-soft);
+  text-align: left;
+}
+
+.rec-source-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rec-notice {
+  width: 100%;
+  max-width: 560px;
+  text-align: left;
+}
+
 .rec-honest {
   font-size: 11.5px;
   line-height: 1.55;
