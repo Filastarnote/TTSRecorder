@@ -13,6 +13,13 @@ import { getErrorMessage } from '../api/client';
 import type { JobOut, LiveSegmentOut, LiveSessionOut, LiveStreamEvent } from '../types';
 import { formatElapsed } from '../lib/format';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
+import {
+  AudioCaptureError,
+  captureErrorMessage,
+  isTabAudioSupported,
+  startAudioCapture,
+  type AudioCapture,
+} from '../lib/audioCapture';
 import { useToast } from '../components/Toast';
 import { Toggle } from '../components/Toggle';
 import { JobLiveCard } from '../components/JobLiveCard';
@@ -88,6 +95,9 @@ export function LiveSessionPage() {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [diarization, setDiarization] = useState(true);
   const [speakers, setSpeakers] = useState<SpeakerChoice>('auto');
+  const [meetingAudio, setMeetingAudio] = useState(true);
+  const [meetingActive, setMeetingActive] = useState(false);
+  const [captureNotice, setCaptureNotice] = useState<string | null>(null);
   const [pendingSession, setPendingSession] = useState<LiveSessionOut | null>(null);
   const [finalizedJob, setFinalizedJob] = useState<JobOut | null>(null);
   const [finalizeInfo, setFinalizeInfo] = useState<{ jobId: string; durationSec: number } | null>(
@@ -110,9 +120,7 @@ export function LiveSessionPage() {
     pauseSent: false,
     lastSpeechAt: 0,
   });
-  const streamRef = useRef<MediaStream | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const captureRef = useRef<AudioCapture | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const rafRef = useRef<number | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -400,81 +408,53 @@ export function LiveSessionPage() {
     [sendControl, sendPcmFrame],
   );
 
-  // ---- захват микрофона ----
+  // ---- захват звука (микрофон + опционально вкладка) ----
   const cleanupCapture = useCallback(() => {
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    if (processorRef.current) {
-      processorRef.current.onaudioprocess = null;
-      try {
-        processorRef.current.disconnect();
-      } catch {
-        // уже отключён
-      }
-      processorRef.current = null;
-    }
-    if (audioContextRef.current) {
-      void audioContextRef.current.close().catch(() => undefined);
-      audioContextRef.current = null;
-    }
+    captureRef.current?.dispose();
+    captureRef.current = null;
     analyserRef.current = null;
+    setMeetingActive(false);
     stopDrawing();
   }, [stopDrawing]);
 
   const startCapture = useCallback(async () => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      throw new DOMException('Браузер не поддерживает запись с микрофона.', 'NotSupportedError');
+    if (meetingAudio && !isTabAudioSupported()) {
+      throw new AudioCaptureError(
+        'unsupported',
+        'Этот браузер не записывает звук вкладки. Используйте Chrome или Edge либо выключите «Звук встречи».',
+      );
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    const capture = await startAudioCapture({
+      withMeetingAudio: meetingAudio,
+      onAudioChunk: handleAudioChunk,
     });
-    streamRef.current = stream;
-
-    const context = new AudioContext();
-    audioContextRef.current = context;
-    try {
-      await context.resume();
-    } catch {
-      // продолжим без явного resume
-    }
-    const source = context.createMediaStreamSource(stream);
-
-    try {
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 2048;
-      analyser.smoothingTimeConstant = 0.75;
-      source.connect(analyser);
-      analyserRef.current = analyser;
-    } catch {
-      analyserRef.current = null;
-    }
-
-    // ScriptProcessor: прост и работает везде; гек — нулевой gain, чтобы не было слыно
-    const processor = context.createScriptProcessor(4096, 1, 1);
-    const sink = context.createGain();
-    sink.gain.value = 0;
-    processor.onaudioprocess = (event) => {
-      const input = event.inputBuffer.getChannelData(0);
-      handleAudioChunk(input, context.sampleRate);
-    };
-    source.connect(processor);
-    processor.connect(sink);
-    sink.connect(context.destination);
-    processorRef.current = processor;
-
+    captureRef.current = capture;
+    analyserRef.current = capture.analyser;
+    setMeetingActive(capture.source === 'mic+tab');
+    capture.onMeetingEnded(() => {
+      setMeetingActive(false);
+      setCaptureNotice(
+        'Передача звука вкладки остановлена — продолжаем записывать только микрофон. Чтобы снова подключить звук встречи, завершите сессию и начните новую.',
+      );
+    });
     rafRef.current = window.requestAnimationFrame(drawLoop);
-  }, [drawLoop, handleAudioChunk]);
+  }, [drawLoop, handleAudioChunk, meetingAudio]);
 
   // ---- действия ----
   const startSession = async () => {
     setError(null);
+    setCaptureNotice(null);
     setSegments([]);
     setDegraded(false);
     setLimitReached(false);
     setFinalizedJob(null);
     setFinalizeInfo(null);
     setPhase('starting');
+    captureGateRef.current = false;
     try {
+      // Захват — первым, пока жив пользовательский жест: getDisplayMedia для звука вкладки
+      // требует свежего действия пользователя, а createLiveSession — сетевой запрос.
+      await startCapture();
       const session = await createLiveSession({
         title: `Протокол ${new Date().toLocaleString('ru-RU', {
           day: '2-digit',
@@ -487,7 +467,6 @@ export function LiveSessionPage() {
       });
       setSessionId(session.id);
       sessionIdRef.current = session.id;
-      await startCapture();
       captureGateRef.current = true;
       pendingSamplesRef.current = [];
       pendingFramesRef.current = [];
@@ -506,14 +485,8 @@ export function LiveSessionPage() {
     } catch (caught) {
       cleanupCapture();
       setPhase('idle');
-      if (caught instanceof DOMException) {
-        if (caught.name === 'NotAllowedError' || caught.name === 'SecurityError') {
-          setError('Доступ к микрофону запрещён. Разрешите его в настройках сайта и попробуйте снова.');
-        } else if (caught.name === 'NotFoundError' || caught.name === 'DevicesNotFoundError') {
-          setError('Микрофон не найден. Подключите устройство записи и повторите.');
-        } else {
-          setError(`Не удалось начать запись: ${caught.message}`);
-        }
+      if (caught instanceof AudioCaptureError || caught instanceof DOMException) {
+        setError(captureErrorMessage(caught));
       } else {
         setError(getErrorMessage(caught));
       }
@@ -563,6 +536,7 @@ export function LiveSessionPage() {
   const discardSession = async () => {
     const id = sessionIdRef.current;
     if (!id) return;
+    captureGateRef.current = false;
     closeStream();
     cleanupCapture();
     clearTimer();
@@ -580,6 +554,8 @@ export function LiveSessionPage() {
     setSegments([]);
     segmentsRef.current = [];
     setError(null);
+    setCaptureNotice(null);
+    setMeetingActive(false);
     setDegraded(false);
     setLimitReached(false);
     setElapsedMs(0);
@@ -623,13 +599,16 @@ export function LiveSessionPage() {
 
   const resumePendingSession = async (session: LiveSessionOut) => {
     setError(null);
+    setCaptureNotice(null);
     setPhase('starting');
+    captureGateRef.current = false;
     try {
+      // Сначала захват — пока жив жест пользователя (getDisplayMedia для вкладки).
+      await startCapture();
       const detail = await getLiveSession(session.id);
       setSessionId(session.id);
       sessionIdRef.current = session.id;
       setSegments(detail.segments);
-      await startCapture();
       captureGateRef.current = true;
       // таймер continuing от нуля: серверная длительность — из БД
       baseElapsedRef.current = 0;
@@ -643,7 +622,11 @@ export function LiveSessionPage() {
     } catch (caught) {
       cleanupCapture();
       setPhase('idle');
-      setError(getErrorMessage(caught));
+      if (caught instanceof AudioCaptureError || caught instanceof DOMException) {
+        setError(captureErrorMessage(caught));
+      } else {
+        setError(getErrorMessage(caught));
+      }
     }
   };
 
@@ -707,7 +690,9 @@ export function LiveSessionPage() {
   const stateLabel =
     phase === 'recording'
       ? wsState === 'open'
-        ? 'Идёт запись'
+        ? meetingActive
+          ? 'Идёт запись · микрофон + вкладка'
+          : 'Идёт запись'
         : 'Переподключение…'
       : phase === 'paused'
         ? 'Пауза'
@@ -723,8 +708,9 @@ export function LiveSessionPage() {
         <div>
           <h1 className="page-title">Live-протокол</h1>
           <p className="page-subtitle">
-            Запись с микрофона с почти-онлайн распознаванием: текст появляется с задержкой 1–3 с.
-            После завершения вся сессия обрабатывается целиком — со спикерами и таймкодами.
+            Запись с микрофона — при желании вместе со звуком вкладки с созвоном — с
+            почти-онлайн распознаванием: текст появляется с задержкой 1–3 с. После завершения вся
+            сессия обрабатывается целиком — со спикерами и таймкодами.
           </p>
         </div>
         <div className="page-actions">
@@ -797,6 +783,13 @@ export function LiveSessionPage() {
                   Распознавание временно недоступно — запись продолжается, аудио сохраняется на
                   сервере.
                 </span>
+              </div>
+            ) : null}
+
+            {captureNotice ? (
+              <div className="live-banner live-banner-warn" role="status">
+                <IconAlert width={15} height={15} />
+                <span>{captureNotice}</span>
               </div>
             ) : null}
 
@@ -879,6 +872,21 @@ export function LiveSessionPage() {
               <div className="review-options">
                 <div className="upload-option">
                   <div>
+                    <div className="form-label">Звук встречи</div>
+                    <div className="form-hint">
+                      Записывать звук вкладки с созвоном и микшировать с микрофоном. В диалоге
+                      выбора отметьте «Поделиться звуком вкладки». Выключите, если пишете только
+                      себя.
+                    </div>
+                  </div>
+                  <Toggle
+                    checked={meetingAudio}
+                    onChange={setMeetingAudio}
+                    label="Записывать звук вкладки"
+                  />
+                </div>
+                <div className="upload-option">
+                  <div>
                     <div className="form-label">Диаризация спикеров</div>
                     <div className="form-hint">Проставить спикеров при финализации.</div>
                   </div>
@@ -912,7 +920,9 @@ export function LiveSessionPage() {
 
             <div className="rec-hint">
               {phase === 'idle'
-                ? 'Нажмите кнопку и разрешите доступ к микрофону. Текст будет появляться почти в реальном времени.'
+                ? meetingAudio
+                  ? 'Нажмите кнопку, разрешите доступ к микрофону и выберите вкладку с созвоном (с галочкой «Поделиться звуком вкладки»). Текст будет появляться почти в реальном времени.'
+                  : 'Нажмите кнопку и разрешите доступ к микрофону. Текст будет появляться почти в реальном времени.'
                 : 'Сессия продлится до кнопки «Завершить» либо до 10 минут тишины. Лимит — 2 часа.'}
             </div>
           </section>
